@@ -3151,7 +3151,36 @@ ipcMain.on('resize:start', (_e, dir) => { if (win) rs = { dir, cursor: screen.ge
 ipcMain.on('resize:move', () => {
   if (!win || !rs) return
   const c = screen.getCursorScreenPoint()
-  applyBounds(computeResize(rs.bounds, rs.dir, c.x - rs.cursor.x, c.y - rs.cursor.y, st.ratioLock))
+  const nb = computeResize(rs.bounds, rs.dir, c.x - rs.cursor.x, c.y - rs.cursor.y, st.ratioLock)
+
+  /**
+   * ══════════ 拖动时必须锁视频比例，否则一定出黑框 ══════════
+   *
+   * 用户反馈：「竖屏情况下拖动就会出现视频黑框」。
+   *
+   * 渲染层是按「等比缩放 + 居中」画的（contain），窗口比例一旦和视频比例
+   * 不一致，多出来的部分就是黑框。st.ratioLock 锁的是**窗口自己**的比例，
+   * 不是视频的比例 —— 一旦之前有任何一次尺寸变动让两者错开，之后怎么拖
+   * 都会带着黑框。
+   *
+   * 这里按「拖得更多的那个轴」反推另一条边，直接钉到视频比例。
+   */
+  if (videoAspect > 0) {
+    const chromeH = Math.max(0, Math.round(lastChromeH >= 0 ? lastChromeH : 42))
+    const dw = Math.abs(nb.width - rs.bounds.width)
+    const dh = Math.abs(nb.height - rs.bounds.height)
+    let w = Math.max(MIN_W, Math.round(nb.width))
+    let h = Math.max(120, Math.round(nb.height))
+    if (dw >= dh) {
+      h = Math.max(120, Math.round(w / videoAspect)) + chromeH
+    } else {
+      const stageH = Math.max(120, h - chromeH)
+      w = Math.max(MIN_W, Math.round(stageH * videoAspect))
+    }
+    applyBounds({ ...nb, width: w, height: h })
+    return
+  }
+  applyBounds(nb)
 })
 ipcMain.on('resize:end', () => {
   if (!win) { rs = null; return }
@@ -3637,6 +3666,42 @@ async function bootWindow () {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true, nodeIntegration: false, backgroundThrottling: false
     }
+  })
+
+  /**
+   * ══════════ 拖动窗口时锁住视频比例（消除黑边）══════════
+   *
+   * 用户反馈：「竖屏情况下拖动就会出现视频黑框」。
+   *
+   * 原因：窗口可以自由拉伸，但渲染层是按「等比缩放 + 居中」画的
+   * （fitCanvas 用 contain），只要窗口比例和视频比例不一致，多出来的
+   * 部分就是黑框。程序自己算尺寸时不会出现，但用户一拖就破坏了这个比例。
+   *
+   * 修法：接管 will-resize，按拖得更多的那个方向反推另一条边，
+   * 保证「窗口 - 标题栏」永远等于视频比例。这样拖多大都不会有黑边。
+   */
+  win.on('will-resize', (e, b) => {
+    if (_programmaticResize || !videoAspect) return
+    const chromeH = Math.max(0, Math.round(lastChromeH >= 0 ? lastChromeH : 42))
+    const cur = win.getBounds()
+    const dw = Math.abs(b.width - cur.width)
+    const dh = Math.abs(b.height - cur.height)
+
+    let wantW = Math.max(MIN_W, Math.round(b.width))
+    let wantH = Math.max(120, Math.round(b.height))
+    if (dw >= dh) {
+      // 拉的是左右边（或右下角但横向更多）→ 以宽度为准
+      wantH = Math.max(120, Math.round(wantW / videoAspect)) + chromeH
+    } else {
+      // 拉的是上下边 → 以高度为准
+      const stageH = Math.max(120, wantH - chromeH)
+      wantW = Math.max(MIN_W, Math.round(stageH * videoAspect))
+    }
+    if (wantW === b.width && wantH === b.height) return
+    e.preventDefault()
+    _programmaticResize = true
+    try { win.setBounds({ x: b.x, y: b.y, width: wantW, height: wantH }) } catch {}
+    finally { setTimeout(() => { _programmaticResize = false }, 30) }
   })
 
   /**
