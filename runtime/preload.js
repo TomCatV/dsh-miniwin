@@ -6,7 +6,8 @@ contextBridge.exposeInMainWorld('api', {
   dragEnd: () => ipcRenderer.send('drag:end'),
 
   resizeStart: (dir) => ipcRenderer.send('resize:start', dir),
-  resizeMove: () => ipcRenderer.send('resize:move'),
+  /** 传拖动量（渲染层算好的），主进程不再依赖系统光标位置 */
+  resizeMove: (dx, dy) => ipcRenderer.send('resize:move', { dx, dy }),
   resizeEnd: () => ipcRenderer.send('resize:end'),
 
   state: () => ipcRenderer.invoke('win:state'),

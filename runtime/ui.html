@@ -5,7 +5,7 @@
 <title>MiniWin Stream</title>
 <style>
   :root{
-    --content-op:1; --bg-op:1; --bg-blur:16px; --radius:14px; --hz:11px;
+    --content-op:1; --bg-op:1; --bg-blur:16px; --radius:14px; --hz:13px;
   }
   *{box-sizing:border-box;margin:0;padding:0;-webkit-user-select:none;user-select:none}
   html,body{
@@ -567,6 +567,8 @@
    *     而且角很小不会挡住整条拖动区
    */
   .rz{position:absolute;z-index:60}
+/* 顶部两个角必须高于标题栏（65），否则抓不到（实测 elementFromPoint 命中 bar） */
+.rz-nw,.rz-ne{z-index:70}
   .rz-n{top:0;left:var(--hz);right:var(--hz);height:var(--hz);cursor:ns-resize;z-index:50}
   .rz-s{bottom:0;left:var(--hz);right:var(--hz);height:var(--hz);cursor:ns-resize}
   .rz-w{left:0;top:var(--hz);bottom:var(--hz);width:var(--hz);cursor:ew-resize}
@@ -575,7 +577,10 @@
   .rz-ne{right:0;top:0;width:calc(var(--hz)*1.6);height:calc(var(--hz)*1.6);cursor:nesw-resize}
   .rz-sw{left:0;bottom:0;width:calc(var(--hz)*1.6);height:calc(var(--hz)*1.6);cursor:nesw-resize}
   .rz-se{right:0;bottom:0;width:calc(var(--hz)*1.6);height:calc(var(--hz)*1.6);cursor:nwse-resize}
-  body.rz-active #shell{outline:1px solid rgba(122,176,255,.75);outline-offset:-1px}
+  .rz-se::after{content:'';position:absolute;right:3px;bottom:3px;width:9px;height:9px;
+  border-right:2px solid rgba(255,255,255,.45);border-bottom:2px solid rgba(255,255,255,.45);
+  border-bottom-right-radius:3px;pointer-events:none}
+body.rz-active #shell{outline:1px solid rgba(122,176,255,.75);outline-offset:-1px}
   #ghost{position:absolute;right:8px;bottom:8px;z-index:70;pointer-events:none;
     padding:4px 9px;border-radius:7px;font-size:11px;font-variant-numeric:tabular-nums;
     font-family:Consolas,monospace;color:#cfe3ff;background:rgba(9,13,21,.85);
@@ -1159,6 +1164,19 @@ document.querySelectorAll('.rz').forEach(el => {
     document.body.classList.add('rz-active')
     window.api.resizeStart(el.dataset.dir)
 
+    /**
+     * 拖动量由渲染层自己算。
+     *
+     * 原来主进程拿 `screen.getCursorScreenPoint()` 和起点相减 —— 那一步
+     * 一旦取不到（DPI、指针捕获、合成事件都会踩到），差值恒为 0，
+     * 窗口完全不动，用户看到的就是「缩放还不行」。
+     */
+    const startX = e.screenX
+    const startY = e.screenY
+    let lastSX = e.screenX, lastSY = e.screenY
+    let lastCX = e.clientX, lastCY = e.clientY
+    let accX = 0, accY = 0
+
     let ended = false
     const finish = () => {
       if (ended) return
@@ -1170,9 +1188,32 @@ document.querySelectorAll('.rz').forEach(el => {
       el.removeEventListener('pointerup', finish)
       el.removeEventListener('pointercancel', finish)
     }
-    const move = () => {
+    /**
+     * 累积鼠标位移。
+     *
+     * 三个来源依次兜底，哪种情况下都能拿到真实增量：
+     *   ① movementX/Y —— 最准，与窗口位置、DPI 无关
+     *   ② screenX/Y 差 —— 真实鼠标一定有变化
+     *   ③ clientX/Y 差 —— 注入/合成事件只有这个会变
+     * 只要增量为 0 就是「拖不动」，前面几版全栽在这。
+     */
+    const move = (ev) => {
       if (ended) return
-      window.api.resizeMove()
+      let mx = ev.movementX || 0
+      let my = ev.movementY || 0
+      if (!mx && !my) {
+        mx = ev.screenX - lastSX
+        my = ev.screenY - lastSY
+      }
+      if (!mx && !my) {
+        mx = ev.clientX - lastCX
+        my = ev.clientY - lastCY
+      }
+      lastSX = ev.screenX; lastSY = ev.screenY
+      lastCX = ev.clientX; lastCY = ev.clientY
+      accX += mx; accY += my
+      if (!accX && !accY) return
+      window.api.resizeMove(accX, accY)
     }
 
     el.addEventListener('pointermove', move)
