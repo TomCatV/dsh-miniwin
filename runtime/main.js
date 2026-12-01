@@ -3725,8 +3725,20 @@ async function bootWindow () {
    * 现在：**拖的时候完全放开**（有实时反馈），松手后再把高度对齐到
    * 视频比例。拖得动、松手后没黑边。
    */
-  win.on('resized', () => {
-    if (_programmaticResize || !videoAspect) return
+  /**
+   * 松手后校正尺寸。**两路触发**：
+   *
+   *   · `resized`  —— 原生拖拽结束、或我们自己 setBounds 之后（事件较晚）
+   *   · `resize` + 180ms 防抖 —— 兜底
+   *
+   * 为什么两路：用户截图里窗口停在 320×520（视频区比例 0.675，视频是 0.441，
+   * 于是左右两条黑边）。说明 `resized` 这一路在他那儿没生效 —— 可能是
+   * 拖动结束事件被别的 setBounds 吃掉了。加一路 resize 防抖，任何来源
+   * （原生拖边、我们自己的手柄、程序内部改尺寸）停下 180ms 后都会被校正一次。
+   */
+  let resizeSnapTimer = null
+  const snapAspectToVideo = () => {
+    if (_programmaticResize || !videoAspect || !win || win.isDestroyed()) return
     const b = win.getBounds()
     const chromeH = Math.max(0, Math.round(lastChromeH >= 0 ? lastChromeH : 42))
     const wantH = Math.max(120, Math.round(b.width / videoAspect)) + chromeH
@@ -3734,6 +3746,12 @@ async function bootWindow () {
     _programmaticResize = true
     try { win.setBounds({ x: b.x, y: b.y, width: b.width, height: wantH }) } catch {}
     finally { setTimeout(() => { _programmaticResize = false }, 30) }
+  }
+  win.on('resized', snapAspectToVideo)
+  win.on('resize', () => {
+    if (_programmaticResize) return
+    if (resizeSnapTimer) clearTimeout(resizeSnapTimer)
+    resizeSnapTimer = setTimeout(snapAspectToVideo, 180)
   })
 
   /**
