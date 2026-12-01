@@ -2662,6 +2662,15 @@ ipcMain.on('win:video-size', (_e, d) => {
   }
   if (ctrl && ctrl.ready) ctrl.setScreen(d.w, d.h)
 
+  /**
+   * 拖动缩放进行中 → 不要重排窗口。
+   *
+   * 拖动时窗口一变大变小，渲染层就会重新量尺寸、再发一条 win:video-size，
+   * 而这里会按 st.w（用户上次保存的宽度）把窗口"贴合"回去 —— 结果是
+   * 手在拖、程序在往回拽，最后停在旧尺寸上，还带着黑边。
+   */
+  if (rs) return
+
   const ratio = d.w / d.h                 // 竖屏约 0.44
   /**
    * chrome 高度（标题栏 + 底部面板）。
@@ -3208,7 +3217,10 @@ ipcMain.on('resize:move', (_e, d) => {
     let y = nb.y
     if (/w/.test(dir)) x = (nb.x + nb.width) - w
     if (/n/.test(dir)) y = (nb.y + nb.height) - h
-    if (!rs.logged) { rs.logged = true; logLine('info', '[resize] 开始拖动 ' + dir + ' → ' + w + 'x' + h) }
+    if (!rs.logged) { rs.logged = 0 }
+    rs.logged++
+    // 每次拖动记录前 8 帧，够定位"dragged but nothing moved"这类问题，又不刷屏
+    if (rs.logged <= 8) logLine('info', '[resize] ' + dir + ' dx=' + dx + ' dy=' + dy + ' → ' + w + 'x' + h)
     if (process.env.MINIWIN_DEBUG_RESIZE) logLine('info', `[resize] ${dir} → ${w}x${h} at (${Math.round(x)},${Math.round(y)})`)
     applyBounds({ x: Math.round(x), y: Math.round(y), width: w, height: h })
     return
