@@ -2748,9 +2748,27 @@ ipcMain.on('win:video-size', (_e, d) => {
    * 只有 st.w 缺失时才退回当前窗口宽度。
    * 这样无论 win:video-size 触发多少次，结果都收敛到同一个值。
    */
-  const targetW = orientationChanged
-    ? Math.max(MIN_W, maxStageW)                       // 换方向：直接铺满可用空间
-    : ((st.w && st.w >= MIN_W) ? st.w : Math.max(MIN_W, Math.round(b.width)))
+  /**
+   * 换方向时保持「大小不变，只转个方向」。
+   *
+   * 第一条实现是直接铺满可用空间 —— 用户当场骂了：
+   * 「横屏你默认给我整个桌面全屏？？？我要这种原来小的横屏」。
+   *
+   * 所以改成**保持长边**：竖屏 404×968 转横屏就变成 968×426，
+   * 观感上还是同一扇小窗，只是横过来了；再夹一次可用空间防止超出屏幕。
+   */
+  const prevStageW = Math.max(1, Math.round(b.width))
+  const prevStageH = Math.max(1, Math.round(b.height - chromeH))
+  const longSide = Math.max(prevStageW, prevStageH)
+
+  let targetW
+  if (orientationChanged) {
+    targetW = ratio > 1
+      ? longSide                          // 变横屏：长边当宽度
+      : Math.round(longSide * ratio)      // 变竖屏：长边当高度，宽度按比例
+  } else {
+    targetW = (st.w && st.w >= MIN_W) ? st.w : Math.max(MIN_W, prevStageW)
+  }
   let stageW = Math.max(MIN_W, Math.min(maxStageW, Math.round(targetW)))
   let stageH = Math.round(stageW / ratio)
   // 万一算出来仍然超高（极小屏幕），以高度为准收一次
