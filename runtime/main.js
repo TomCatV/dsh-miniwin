@@ -3195,6 +3195,8 @@ ipcMain.on('resize:move', () => {
     let y = nb.y
     if (/w/.test(dir)) x = (nb.x + nb.width) - w
     if (/n/.test(dir)) y = (nb.y + nb.height) - h
+    if (!rs.logged) { rs.logged = true; logLine('info', '[resize] 开始拖动 ' + dir + ' → ' + w + 'x' + h) }
+    if (process.env.MINIWIN_DEBUG_RESIZE) logLine('info', `[resize] ${dir} → ${w}x${h} at (${Math.round(x)},${Math.round(y)})`)
     applyBounds({ x: Math.round(x), y: Math.round(y), width: w, height: h })
     return
   }
