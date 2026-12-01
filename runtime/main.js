@@ -2680,6 +2680,18 @@ ipcMain.on('win:video-size', (_e, d) => {
    * 收起面板后下方留一条空白、宽度也不对。这是折叠功能失效的根因。
    */
   if (Math.abs(ratio - videoAspect) < 0.001 && chromeH === lastChromeH) return
+  /**
+   * 方向翻转（竖屏 ↔ 横屏）要单独处理。
+   *
+   * st.w 是用户在某个方向下拖出来的宽度。手机一转横屏，视频比从 0.44
+   * 变成 2.27；如果还拿竖屏时的 400 当目标宽度，算出来就是个又窄又扁的
+   * 小窗口 —— 用户看到的正是「横屏时画面没占满、上下有黑边」。
+   *
+   * 换方向时忽略 st.w，直接按屏幕可用空间铺满；之后再拖拽才会写入新的 st.w。
+   */
+  const prevWasLandscape = videoAspect > 1
+  const nowLandscape = ratio > 1
+  const orientationChanged = videoAspect > 0 && prevWasLandscape !== nowLandscape
   videoAspect = ratio
   lastChromeH = chromeH
 
@@ -2736,7 +2748,9 @@ ipcMain.on('win:video-size', (_e, d) => {
    * 只有 st.w 缺失时才退回当前窗口宽度。
    * 这样无论 win:video-size 触发多少次，结果都收敛到同一个值。
    */
-  const targetW = (st.w && st.w >= MIN_W) ? st.w : Math.max(MIN_W, Math.round(b.width))
+  const targetW = orientationChanged
+    ? Math.max(MIN_W, maxStageW)                       // 换方向：直接铺满可用空间
+    : ((st.w && st.w >= MIN_W) ? st.w : Math.max(MIN_W, Math.round(b.width)))
   let stageW = Math.max(MIN_W, Math.min(maxStageW, Math.round(targetW)))
   let stageH = Math.round(stageW / ratio)
   // 万一算出来仍然超高（极小屏幕），以高度为准收一次

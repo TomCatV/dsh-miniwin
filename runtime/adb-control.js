@@ -395,10 +395,44 @@ class AdbShellControl {
    * 屏幕物理坐标 1260×2844。不换算的话点击全部偏到别处，
    * 看起来就像「点了没反应」。
    */
+  /**
+   * 视频坐标 → 手机触摸坐标。
+   *
+   * ══════════ 横屏必须换轴 ══════════
+   *
+   * 原来是无脑等比缩放：sx = physW/screenW，sy = physH/screenH。
+   * 竖屏（视频 476×1080、物理 1260×2844）没问题；但手机一转横屏，
+   * 视频变成 1080×476，算出来 sy = 2844/476 ≈ 6.0，点击 (540,238)
+   * 落到 (630,1422) —— 而横屏下触摸空间的 Y 只有 1260，直接出界，
+   * 用户看到的就是「点了没反应、滚了没反应」。
+   *
+   * 正确做法：视频方向和物理方向不一致时，**坐标轴要交换**。
+   */
   toPhysical (x, y) {
-    const sx = (this.physW || 1260) / (this.screenW || this.physW || 1260)
-    const sy = (this.physH || 2844) / (this.screenH || this.physH || 2844)
-    return { x: Math.round(x * sx), y: Math.round(y * sy) }
+    const vw = this.screenW || this.physW || 1260
+    const vh = this.screenH || this.physH || 2844
+    const pw = this.physW || 1260
+    const ph = this.physH || 2844
+    const rotated = (vw > vh) !== (pw > ph)
+    const sx = rotated ? ph / vw : pw / vw
+    const sy = rotated ? pw / vh : ph / vh
+    // 夹到触摸空间内：最右/最下会被 input 判越界（有效范围是 0..w-1）
+    const limitX = rotated ? ph : pw
+    const limitY = rotated ? pw : ph
+    return {
+      x: Math.max(0, Math.min(limitX - 1, Math.round(x * sx))),
+      y: Math.max(0, Math.min(limitY - 1, Math.round(y * sy)))
+    }
+  }
+
+  /** 当前触摸空间尺寸（横屏时宽高互换），滚动距离按这个算 */
+  viewport () {
+    const vw = this.screenW || 0
+    const vh = this.screenH || 0
+    const pw = this.physW || 1260
+    const ph = this.physH || 2844
+    const rotated = (vw > vh) !== (pw > ph)
+    return rotated ? { w: ph, h: pw } : { w: pw, h: ph }
   }
 
   /**
@@ -484,7 +518,7 @@ class AdbShellControl {
     if (!v && !hscroll) return
     const mag = Math.min(30, Math.abs(v) || 1)
     const frac = 0.08 + 0.011 * mag            // 0.09 ~ 0.41 屏高
-    const dist = Math.max(120, Math.round(this.physH * frac))
+    const dist = Math.max(120, Math.round(this.viewport().h * frac))
     const y1 = Math.round(p.y + (v > 0 ? -dist / 2 : dist / 2))
     const y2 = Math.round(p.y + (v > 0 ? dist / 2 : -dist / 2))
     this._cmd(`input swipe ${p.x} ${y1} ${p.x} ${y2} 250`)
