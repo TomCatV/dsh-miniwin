@@ -3167,17 +3167,35 @@ ipcMain.on('resize:move', () => {
    */
   if (videoAspect > 0) {
     const chromeH = Math.max(0, Math.round(lastChromeH >= 0 ? lastChromeH : 42))
-    const dw = Math.abs(nb.width - rs.bounds.width)
-    const dh = Math.abs(nb.height - rs.bounds.height)
+    const dir = String(rs.dir || 'se')
+    /**
+     * 轴由**拖动方向**决定，不看位移大小。
+     *
+     * 上一版用 |dw| vs |dh| 判断"哪个轴拖得多"，在角上会随着鼠标抖动
+     * 来回切换：这一帧按宽度推高度，下一帧按高度推宽度，两个结果互相打架，
+     * 窗口就开始闪、而且缩不小（用户反馈：「等比缩放窗口闪动 缩不了」）。
+     *
+     * 现在：带 e/w 的方向以宽度为准，只有纯上下的方向才以高度为准。
+     * 方向在一次拖动里不会变，所以结果稳定、单调，能缩能放。
+     */
+    const widthDriven = /[ew]/.test(dir) || !/[ns]/.test(dir)
     let w = Math.max(MIN_W, Math.round(nb.width))
     let h = Math.max(120, Math.round(nb.height))
-    if (dw >= dh) {
+    if (widthDriven) {
       h = Math.max(120, Math.round(w / videoAspect)) + chromeH
     } else {
       const stageH = Math.max(120, h - chromeH)
       w = Math.max(MIN_W, Math.round(stageH * videoAspect))
     }
-    applyBounds({ ...nb, width: w, height: h })
+    /**
+     * 锚点：拖动西/北边时，右边/下边应该钉住不动。
+     * 不修这个的话，改了宽高之后窗口会整块往右下跑，看起来像在"跳"。
+     */
+    let x = nb.x
+    let y = nb.y
+    if (/w/.test(dir)) x = (nb.x + nb.width) - w
+    if (/n/.test(dir)) y = (nb.y + nb.height) - h
+    applyBounds({ x: Math.round(x), y: Math.round(y), width: w, height: h })
     return
   }
   applyBounds(nb)
