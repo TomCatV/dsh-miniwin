@@ -813,6 +813,11 @@ body.rz-active #shell{outline:1px solid rgba(122,176,255,.75);outline-offset:-1p
         <svg viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.15"/><circle cx="12" cy="12" r="1.15"/><circle cx="18.5" cy="12" r="1.15"/></svg>
       </div>
 
+      <!-- 最小化：无边框窗口没有系统按钮，必须自己给一个 -->
+      <div class="ico" id="btnMin" title="最小化到任务栏">
+        <svg viewBox="0 0 24 24"><path d="M6 13h12"/></svg>
+      </div>
+
       <div class="ico" id="btnClose" title="关闭 (Esc)">
         <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </div>
@@ -2455,6 +2460,7 @@ $('btnReset').addEventListener('click', () => {
 })
 
 $('btnClose').addEventListener('click', () => window.api.close())
+$('btnMin') && $('btnMin').addEventListener('click', e => { e.stopPropagation(); try { window.api.minimize() } catch {} })
 
 /* ==========================================================================
    画质档位切换

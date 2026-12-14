@@ -2498,6 +2498,9 @@ ipcMain.handle('stream:start', async (_e, opts) => {
 
 ipcMain.handle('stream:stop', async () => { await stopSession(); return { ok: true } })
 
+/** 最小化到任务栏（无边框窗口没有系统按钮，只能自己给一个入口） */
+ipcMain.on('win:minimize', () => { try { if (win && !win.isDestroyed()) win.minimize() } catch {} })
+
 /* ══════════════════════════════════════════════════════════════════════
    画质档位接口（为切换 UI 预留）
    ──────────────────────────────────────────────────────────────────────
@@ -3691,7 +3694,7 @@ async function bootWindow () {
     y: st.y ?? DEF_Y,
     width: w, height: h,
     frame: false, transparent: true, backgroundColor: '#00000000',
-    hasShadow: false, resizable: true, maximizable: false, minimizable: false,
+    hasShadow: false, resizable: true, maximizable: false, minimizable: true,
     fullscreenable: false,
     /**
      * ══════════ skipTaskbar 必须是 false ══════════

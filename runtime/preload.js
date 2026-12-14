@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld('api', {
   /** 传拖动量（渲染层算好的），主进程不再依赖系统光标位置 */
   resizeMove: (dx, dy) => ipcRenderer.send('resize:move', { dx, dy }),
   resizeEnd: () => ipcRenderer.send('resize:end'),
+  /** 最小化到任务栏 */
+  minimize: () => ipcRenderer.send('win:minimize'),
 
   state: () => ipcRenderer.invoke('win:state'),
   setOpacity: (v) => ipcRenderer.send('win:opacity', v),
