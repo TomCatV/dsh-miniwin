@@ -564,6 +564,36 @@ const httpServer = http.createServer((req, res) => {
 
   /* ══════════ 2.0：网页配对 + 零 APK 直连 ══════════ */
 
+  /**
+   * 配对页上的「下载 MiniWin 投屏 APK」。
+   *
+   * 页面里那个按钮是相对路径 /app.apk，也就是打到接收端这个端口上 ——
+   * 但接收端以前**没有这条路由**，点下去是 404，用户以为安装包没了。
+   * 现在直接就近取 pk/miniwin.apk（跟本文件同目录），支持 GET/HEAD。
+   */
+  if ((req.method === 'GET' || req.method === 'HEAD') && u.pathname === '/app.apk') {
+    try {
+      const fs = require('node:fs')
+      const path = require('node:path')
+      const apkPath = path.join(__dirname, 'apk', 'miniwin.apk')
+      const stat = fs.statSync(apkPath)
+      res.writeHead(200, {
+        'Content-Type': 'application/vnd.android.package-archive',
+        'Content-Length': String(stat.size),
+        'Content-Disposition': 'attachment; filename="miniwin.apk"',
+        'Cache-Control': 'no-store'
+      })
+      if (req.method === 'HEAD') { res.end(); return }
+      fs.createReadStream(apkPath).pipe(res)
+      console.log('[apk] 下发安装包 ' + stat.size + ' 字节')
+      return
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: 'APK 读取失败: ' + e.message }))
+      return
+    }
+  }
+
   /** 配对页（手机扫码后打开的页面，GET） */
   if (u.pathname === '/pair' && req.method === 'GET') {
     const { pairPageHtml } = require('./pair-page.js')
