@@ -589,6 +589,9 @@ let lastDeviceInfo = null
  *   ② status        连接状态 + 设备 + 分辨率
  *   ③ quality       当前画质档位
  */
+/** 最近一次 AudioSpecificConfig（重放给新渲染层用，否则解码器永远配不上） */
+let lastAudioConfig = null
+
 function replayStateToRenderer () {
   if (!win || win.isDestroyed()) return
   try {
@@ -624,6 +627,9 @@ function replayStateToRenderer () {
           }
         : null
     })
+    if (lastAudioConfig) {
+      win.webContents.send('audio:config', { description: lastAudioConfig })
+    }
     win.webContents.send('quality:changed', { current: st.quality })
     logLine('info', '渲染层已重载，状态与解码器配置已补推')
   } catch (e) {
@@ -1828,6 +1834,7 @@ async function startScrcpySession (opts = {}) {
         lanPort: 27190,
         onLog: (m) => logLine('info', m),
         onConfig: (cfg) => {
+          lastAudioConfig = cfg.description || null
           if (win && !win.isDestroyed()) {
             win.webContents.send('audio:config', { description: cfg.description })
           }
@@ -3294,6 +3301,18 @@ app.commandLine.appendSwitch('no-proxy-server')
 app.commandLine.appendSwitch('proxy-bypass-list', '127.0.0.1;localhost;::1;10.*;172.*;192.168.*')
 app.commandLine.appendSwitch('proxy-auto-detect', 'false')
 app.commandLine.appendSwitch('disable-features', 'NetworkServiceSandbox')
+/**
+ * 允许自动播放音频。
+ *
+ * 迷你窗是 --auto 自己启动的，用户全程没有点击过这个窗口。
+ * Chromium 的默认策略下，没有用户手势时 AudioContext 会被置为
+ * suspended —— 音频帧照常解码（所以注册端能看到 audio=frames 在涨），
+ * 但一个采样都到不了声卡。
+ *
+ * 用户的反馈正是「手机能听到、电脑耳机没声音」，而他并没有在里面点过。
+ * 这个开关把自动播放策略关掉，AudioContext 一开始就是 running。
+ */
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 
 app.whenReady().then(async () => {
   await bootWindow()
@@ -3544,6 +3563,7 @@ async function ensureFallbackReceiver () {
       lanPort: 27190,
       onLog: (m) => logLine('info', '[fallback] ' + m),
       onConfig: (cfg) => {
+        lastAudioConfig = cfg.description || null
         if (win && !win.isDestroyed()) win.webContents.send('audio:config', { description: cfg.description })
       },
       onFrame: (buf, pts) => {

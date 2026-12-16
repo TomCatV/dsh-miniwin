@@ -2059,6 +2059,9 @@ window.api.onFrame(msg => {
  * audioCtx.currentTime + 小缓冲，靠 Web Audio 自己的调度
  * 保证连续。网络抖动靠「积压过多就丢最旧」吸收。
  * ============================================================ */
+/** 最近一次设定的音量（0..1）。GainNode 重建时要沿用，不能写死 1/0。 */
+let lastVol = 0
+
 const AUDIO = {
   ctx: null,
   decoder: null,
@@ -2091,12 +2094,38 @@ function ensureAudioDecoder (desc) {
     if (!AUDIO.ctx) {
       AUDIO.ctx = new AudioContext({ latencyHint: 'interactive' })
       AUDIO.gain = AUDIO.ctx.createGain()
-      AUDIO.gain.gain.value = 1
+      /**
+       * 新建 GainNode 时不能写死 1。
+       *
+       * 音量滑块/主进程推来的 pcVolume 可能已经设过值 —— 写死 1 会让
+       * 用户拖到的音量在解码器配置那一刻被覆盖掉。这里沿用当前值。
+       */
+      AUDIO.gain.gain.value = (typeof lastVol === 'number') ? lastVol : 0
       AUDIO.gain.connect(AUDIO.ctx.destination)
     }
-    // 有些浏览器策略下 ctx 默认是 suspended，需要用户手势才能 resume。
-    // 窗口已经有交互（拖动/点击）时通常已经 running，这里兜底。
-    if (AUDIO.ctx.state === 'suspended') AUDIO.ctx.resume().catch(() => {})
+    /**
+     * 让 AudioContext 尽快进入 running。
+     *
+     * 迷你窗是 `--auto` 自己起来的，用户可能从没点过它 —— Chromium 的
+     * 自动播放策略会把 AudioContext 停在 suspended：音频帧照常解码、
+     * 计数在涨，但一个采样也到不了声卡（用户说「手机能听到、电脑没声音」）。
+     *
+     * 主进程已加 `--autoplay-policy=no-user-gesture-required`；这里再兜一层：
+     *   · 建好先 resume 一次
+     *   · 每秒检查，直到真的 running
+     *   · 用户第一次点击/按键时再 resume 一次（浏览器最认可的时机）
+     */
+    const tryResume = () => {
+      if (AUDIO.ctx && AUDIO.ctx.state !== 'running') AUDIO.ctx.resume().catch(() => {})
+    }
+    tryResume()
+    if (!AUDIO.ctx._mwKeep) AUDIO.ctx._mwKeep = setInterval(tryResume, 1000)
+    if (!AUDIO.ctx._mwGestureHooked) {
+      AUDIO.ctx._mwGestureHooked = true
+      const once = () => tryResume()
+      window.addEventListener('pointerdown', once, { passive: true })
+      window.addEventListener('keydown', once, { passive: true })
+    }
 
     const descU8 = new Uint8Array(desc)
 
@@ -2326,6 +2355,7 @@ function paintVol (v) {
  */
 function applyVolume (v) {
   v = Math.max(0, Math.min(1, v))
+  lastVol = v
   paintVol(v)
   /**
    * wifiAudio 是后面才 `let` 出来的，而 applyVolume 在模块末尾会被立刻
